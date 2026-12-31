@@ -43,3 +43,7 @@ changelog entry.
 ### Added
 
 - On iOS, support the UIScene lifecycle (required by iOS 27)
+
+### Fixed
+
+- On iOS, fixed a crash when a window is created while the scene is in another orientation, e.g. landscape.
