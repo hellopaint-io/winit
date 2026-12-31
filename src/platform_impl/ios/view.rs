@@ -53,15 +53,29 @@ declare_class!(
         #[method(drawRect:)]
         fn draw_rect(&self, rect: CGRect) {
             let mtm = MainThreadMarker::new().unwrap();
-            let window = self.window().unwrap();
-            app_state::handle_nonuser_event(
-                mtm,
-                EventWrapper::StaticEvent(Event::WindowEvent {
-                    window_id: RootWindowId(window.id()),
-                    event: WindowEvent::RedrawRequested,
-                }),
-            );
+            // Nothing to draw into without a window. `didMoveToWindow` starts over once there is
+            // one.
+            if let Some(window) = self.window() {
+                app_state::handle_nonuser_event(
+                    mtm,
+                    EventWrapper::StaticEvent(Event::WindowEvent {
+                        window_id: RootWindowId(window.id()),
+                        event: WindowEvent::RedrawRequested,
+                    }),
+                );
+            }
             let _: () = unsafe { msg_send![super(self), drawRect: rect] };
+        }
+
+        #[method(didMoveToWindow)]
+        fn did_move_to_window(&self) {
+            let _: () = unsafe { msg_send![super(self), didMoveToWindow] };
+
+            // A layout that ran before the view had a window sent no `Resized`, and UIKit
+            // considers it done. Ask for another one, so that the size always gets sent.
+            if self.window().is_some() {
+                unsafe { self.setNeedsLayout() };
+            }
         }
 
         #[method(layoutSubviews)]
@@ -69,7 +83,13 @@ declare_class!(
             let mtm = MainThreadMarker::new().unwrap();
             let _: () = unsafe { msg_send![super(self), layoutSubviews] };
 
-            let window = self.window().unwrap();
+            // `-[UIWindow setWindowScene:]` rotates the window if the scene has another orientation,
+            // and lays out the root view for that before the view is added to the window.
+            // `didMoveToWindow` requests the layout that sends the size.
+            let window = match self.window() {
+                Some(window) => window,
+                None => return,
+            };
             let window_bounds = window.bounds();
             let screen = window.screen();
             let screen_space = screen.coordinateSpace();
